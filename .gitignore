@@ -1,0 +1,10 @@
+# never upload sequence data or results
+*.fastq
+*.fq
+*.gz
+*.bam
+*.bai
+*.fasta
+results*/
+my_reads/
+__pycache__/
