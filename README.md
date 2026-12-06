@@ -14,8 +14,7 @@ Not suitable for Nanopore/PacBio reads, metagenomes or mixed cultures.
 
 ## 1. Set up on your HPC account (once)
 
-Log in to the cluster, then get the code. The repository is private, so sign in with
-`gh auth login` first, or download the ZIP from GitHub in your browser and copy it over.
+Log in to the cluster, then get the code:
 
 ```bash
 git clone https://github.com/red1nabil-lab/Bacterial-Isolate-Genome-Pipeline.git
