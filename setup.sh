@@ -52,7 +52,7 @@ install_env() {
     local env=$1
     install_micromamba
     # shellcheck disable=SC2086
-    "$MM" create -y -n "$env" --override-channels --channel-priority strict \
+    "$MM" create -y -p "$MAMBA_ROOT_PREFIX/envs/$env" --override-channels --strict-channel-priority \
         -c conda-forge -c bioconda ${ENV_PACKAGES[$env]}
     touch "$MAMBA_ROOT_PREFIX/envs/$env/.complete"
 }
@@ -119,20 +119,22 @@ else
     problem
 fi
 
-# Prokka databases (shipped with the tool, but must be indexed)
-if have bwgs-prokka prokka; then
-    if prok prokka --listdb 2>&1 | grep -q 'Kingdoms:.*Bacteria'; then
-        echo "  OK       Prokka: Bacteria"
+# Bakta database (large download: about 30 GB for the full database, 1.5 GB for the light one)
+if have bwgs-bakta bakta; then
+    if [[ -s $BAKTA_DB/version.json ]]; then
+        echo "  OK       Bakta database: $BAKTA_DB"
     else
-        echo "  MISSING  Prokka database index"
-        if confirm "Index the Prokka databases now?"; then
-            prok prokka --setupdb
+        echo "  MISSING  Bakta database ($BAKTA_DB)"
+        if confirm "Download the full Bakta database (about 30 GB) into $(dirname "$BAKTA_DB")?"; then
+            mkdir -p "$(dirname "$BAKTA_DB")"
+            annot bakta_db download --output "$(dirname "$BAKTA_DB")" --type full
+            [[ -s $BAKTA_DB/version.json ]] || die "download finished but $BAKTA_DB/version.json is missing"
         else
             problem
         fi
     fi
 else
-    echo "  ?        Prokka database: cannot check until prokka is installed"
+    echo "  ?        Bakta database: cannot check until bakta is installed"
     problem
 fi
 

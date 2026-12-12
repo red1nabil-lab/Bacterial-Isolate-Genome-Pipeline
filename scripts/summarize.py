@@ -50,8 +50,9 @@ def summarize(root, sample):
     if done("annotation"):
         with open(path("4_annotation", sample + ".txt")) as handle:
             stats = dict(line.rstrip("\n").split(": ", 1) for line in handle if ": " in line)
+        # Bakta writes the plural names: CDSs, rRNAs, tRNAs
         for key in ("CDS", "rRNA", "tRNA"):
-            row[key] = stats.get(key, 0)
+            row[key] = stats.get(key + "s", 0)
 
     if done("rrna"):
         with open(path("5_identification", "16S.fasta")) as handle:

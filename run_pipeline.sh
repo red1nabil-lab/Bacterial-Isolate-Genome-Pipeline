@@ -57,7 +57,7 @@ mkdir -p "$OUTPUT"
 OUTPUT=$(realpath "$OUTPUT")
 
 # ---------- find samples ----------
-declare -A R1S=() R2S=()
+declare -A R1S=() R2S=() LANES=()   # several lanes: one file per line
 while IFS= read -r -d '' r1; do
     file=$(basename "$r1")
     [[ $file =~ ^(.+)(_R1_001|_R1|_1)\.(fastq|fq)\.gz$ ]] || continue
@@ -68,9 +68,20 @@ while IFS= read -r -d '' r1; do
     [[ -s $r2 ]] || die "missing or empty R2 file for $r1"
     sample=$(sed -E 's/(_S[0-9]+)?(_L[0-9]{3})?$//' <<<"$stem")
     [[ $sample =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "use only letters, numbers, . _ - in names: $file"
-    [[ -z ${R1S[$sample]:-} ]] || die "two read pairs give the sample name '$sample' (merge lanes or rename files)"
-    R1S[$sample]=$r1
-    R2S[$sample]=$r2
+    lane=none
+    [[ $stem =~ _(L[0-9]{3})$ ]] && lane=${BASH_REMATCH[1]}
+    if [[ -z ${R1S[$sample]:-} ]]; then
+        R1S[$sample]=$r1
+        R2S[$sample]=$r2
+        LANES[$sample]=$lane
+    else
+        # only different lanes of one sample may share a name
+        [[ $lane != none && " ${LANES[$sample]} " != *" none "* && " ${LANES[$sample]} " != *" $lane "* ]] ||
+            die "two read pairs give the sample name '$sample' (rename files): $r1"
+        R1S[$sample]+=$'\n'$r1
+        R2S[$sample]+=$'\n'$r2
+        LANES[$sample]+=" $lane"
+    fi
 done < <(find "$INPUT" \( -type f -o -type l \) \( -name '*.fastq.gz' -o -name '*.fq.gz' \) -print0 | sort -z)
 
 (( ${#R1S[@]} > 0 )) || die "no read pairs found (expected names like Sample_R1.fastq.gz / Sample_R2.fastq.gz)"
@@ -91,11 +102,15 @@ write_report() {
         for env in "${ENVS[@]}"; do
             echo
             echo "## $env"
-            if has_env "$env"; then
-                "$MM" list -n "$env"
+            if has_env "$env" && ! existing "${ENV_TOOLS[$env]##* }"; then
+                "$MM" list -p "$MAMBA_ROOT_PREFIX/envs/$env"
             else
                 for t in ${ENV_TOOLS[$env]}; do
-                    echo "$t: $(command -v "$t" || echo 'not found')"
+                    if existing "$t"; then
+                        echo "$t: ${TOOL_ENV[$t]}/bin/$t"
+                    else
+                        echo "$t: $(command -v "$t" || echo 'not found')"
+                    fi
                     tool "$env" "$t" --version 2>&1 | head -n 2 || true
                 done
             fi
@@ -121,6 +136,8 @@ if (( RUN_CHECKM )); then
     [[ -n $CHECKM_DB ]] || die "CheckM2 database not found. Run: bash setup.sh (or use -s to skip CheckM2)"
 fi
 
+[[ -s $BAKTA_DB/version.json ]] || die "Bakta database not found in $BAKTA_DB. Run: bash setup.sh"
+
 if [[ -n $ONLY_SAMPLE ]]; then
     [[ -n ${R1S[$ONLY_SAMPLE]:-} ]] || die "sample not found: $ONLY_SAMPLE"
     SAMPLES=("$ONLY_SAMPLE")
@@ -144,11 +161,25 @@ step() {
 
 do_trim() {
     mkdir -p "$S/1_reads"
-    core fastp -i "$R1" -I "$R2" \
+    local r1 r2 f
+    mapfile -t r1 <<<"$R1"
+    mapfile -t r2 <<<"$R2"
+    for f in "${r1[@]}" "${r2[@]}"; do
+        gzip -t "$f" || { echo "damaged or incomplete file: $f"; return 1; }
+    done
+    if (( ${#r1[@]} > 1 )); then
+        echo "merging ${#r1[@]} lanes"
+        cat "${r1[@]}" >"$S/1_reads/R1.merged.fastq.gz"
+        cat "${r2[@]}" >"$S/1_reads/R2.merged.fastq.gz"
+        r1=("$S/1_reads/R1.merged.fastq.gz")
+        r2=("$S/1_reads/R2.merged.fastq.gz")
+    fi
+    core fastp -i "${r1[0]}" -I "${r2[0]}" \
         -o "$S/1_reads/R1.trim.fastq.gz" -O "$S/1_reads/R2.trim.fastq.gz" \
         --detect_adapter_for_pe --cut_tail --cut_tail_mean_quality 20 \
         -q 20 -l 50 -w "$(( THREADS > 16 ? 16 : THREADS ))" \
         -j "$S/1_reads/fastp.json" -h "$S/1_reads/fastp.html"
+    rm -f "$S/1_reads/R1.merged.fastq.gz" "$S/1_reads/R2.merged.fastq.gz"
 }
 
 do_assembly() {
@@ -183,8 +214,8 @@ do_checkm() {
 }
 
 do_annotation() {
-    prok prokka --outdir "$S/4_annotation" --prefix "$SAMPLE" --cpus "$THREADS" \
-        --kingdom Bacteria --force "$CONTIGS"
+    annot bakta --db "$BAKTA_DB" --output "$S/4_annotation" --prefix "$SAMPLE" \
+        --threads "$THREADS" --force --skip-plot "$CONTIGS"
 }
 
 do_rrna() {

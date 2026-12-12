@@ -8,3 +8,6 @@
 results*/
 my_reads/
 __pycache__/
+
+# settings of one particular cluster
+config.local.sh

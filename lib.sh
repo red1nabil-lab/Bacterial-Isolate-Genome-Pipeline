@@ -20,32 +20,38 @@ load_settings() {
 has_env() { [[ -x $MM && -f $MAMBA_ROOT_PREFIX/envs/$1/.complete ]]; }
 
 # Run a command inside our environment if it exists, otherwise from PATH / modules.
+existing() { local d=${TOOL_ENV[$1]:-}; [[ -n $d && -x $d/bin/$1 ]]; }
+
 tool() {
     local env=$1
     shift
-    if has_env "$env"; then
-        "$MM" run -n "$env" "$@"
+    if existing "$1"; then
+        # each tool sees its own environment first (its perl, python, blast, ...)
+        local d=${TOOL_ENV[$1]}
+        PATH="${SHIM_DIR:+$SHIM_DIR:}$d/bin:$PATH" "$d/bin/$1" "${@:2}"
+    elif has_env "$env"; then
+        "$MM" run -p "$MAMBA_ROOT_PREFIX/envs/$env" "$@"
     else
         "$@"
     fi
 }
 core()   { tool bwgs-core "$@"; }
-prok()   { tool bwgs-prokka "$@"; }
+annot()  { tool bwgs-bakta "$@"; }
 screen() { tool bwgs-screen "$@"; }
 checkm() { tool bwgs-checkm "$@"; }
 
-have() { tool "$1" bash -c 'command -v "$1" >/dev/null' _ "$2" 2>/dev/null; }
+have() { existing "$2" || tool "$1" bash -c 'command -v "$1" >/dev/null' _ "$2" 2>/dev/null; }
 
-ENVS=(bwgs-core bwgs-prokka bwgs-screen bwgs-checkm)
+ENVS=(bwgs-core bwgs-bakta bwgs-screen bwgs-checkm)
 declare -A ENV_TOOLS=(
     [bwgs-core]="python3 fastp spades.py seqkit quast.py minimap2 samtools barrnap"
-    [bwgs-prokka]="prokka"
+    [bwgs-bakta]="bakta"
     [bwgs-screen]="abricate mlst"
     [bwgs-checkm]="checkm2"
 )
 declare -A ENV_PACKAGES=(
     [bwgs-core]="python=3.10 fastp spades seqkit quast minimap2 samtools barrnap"
-    [bwgs-prokka]="prokka"
+    [bwgs-bakta]="bakta"
     [bwgs-screen]="abricate mlst"
     [bwgs-checkm]="checkm2"
 )

@@ -2,7 +2,8 @@
 # Offline logic test: every bioinformatics tool and sbatch is replaced by a fake.
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T=$(mktemp -d)
-mkdir -p "$T/bin" "$T/reads/sub" "$T/db"
+mkdir -p "$T/bin" "$T/reads/sub" "$T/db/bakta/db"
+echo "{}" >"$T/db/bakta/db/version.json"
 export PY
 PY=$(command -v python)
 
@@ -22,10 +23,11 @@ stub samtools "$arg"'
 case $1 in sort) cat >"$(arg -o "$@")";; coverage) printf "#rname\tstartpos\tendpos\tmeandepth\ncontig_0001\t1\t4\t50\n";; esac'
 stub checkm2 "$arg"'
 [[ $1 == predict ]] || exit 0; o=$(arg --output-directory "$@"); mkdir -p "$o"; printf "Name\tCompleteness\tContamination\nx\t99.0\t7.0\n" >"$o/quality_report.tsv"'
-stub prokka "$arg"'
-[[ $1 == --listdb ]] && { echo "Kingdoms: Archaea Bacteria" >&2; exit; }
-o=$(arg --outdir "$@"); p=$(arg --prefix "$@"); mkdir -p "$o"; printf "CDS: 3\nrRNA: 1\ntRNA: 2\n" >"$o/$p.txt"
-printf "locus_tag\tftype\tlength_bp\tgene\tEC_number\tCOG\tproduct\nL1\tCDS\t9\tacdS\t\t\tdeaminase\n" >"$o/$p.tsv"'
+stub bakta "$arg"'
+o=$(arg --output "$@"); p=$(arg --prefix "$@"); mkdir -p "$o"
+printf "Annotation:\ntRNAs: 2\nrRNAs: 1\nCDSs: 3\n" >"$o/$p.txt"
+printf "#Annotated with Bakta\n#Sequence Id\tType\tStart\tStop\tStrand\tLocus Tag\tGene\tProduct\tDbXrefs\nc1\tcds\t1\t9\t+\tL1\tacdS\tdeaminase\t\n" >"$o/$p.tsv"'
+stub bakta_db 'echo "SHOULD_NOT_RUN: bakta_db" >&2'
 stub barrnap "$arg"'
 [[ $(arg --outseq "$@") ]] && printf ">16S_rRNA::c:1-4(+)\nACGT\n" >"$(arg --outseq "$@")"; true'
 stub abricate '[[ $1 == --list ]] && printf "DATABASE\tSEQUENCES\ncard\t10\nvfdb\t10\n" && exit; printf "#FILE\tGENE\n"'
@@ -34,8 +36,10 @@ stub mlst 'printf "f\t-\t-\n"'
 stub sbatch 'echo "SBATCH $*" >>"$SBLOG"; echo 123'
 stub curl 'echo "NETWORK CALL ATTEMPTED" >&2; exit 1'
 
-for f in A_S1_R1_001 A_S1_R2_001 sub/B_1 sub/B_2; do echo x >"$T/reads/$f.fastq.gz"; done
-export PATH="$T/bin:$PATH" DB_DIR="$T/db" MM="$T/none" CHECKM2DB="" SBLOG="$T/sbatch.log"
+for f in A_S1_L001_R1_001 A_S1_L001_R2_001 A_S1_L002_R1_001 A_S1_L002_R2_001 sub/B_1 sub/B_2; do
+    echo x | gzip >"$T/reads/$f.fastq.gz"
+done
+export BWGS_LOCAL_CONFIG=/nonexistent NO_EXISTING_TOOLS=1 PATH="$T/bin:$PATH" DB_DIR="$T/db" MM="$T/none" CHECKM2_DB="" CHECKM2DB="" SBLOG="$T/sbatch.log"
 
 echo "##### setup check (missing CheckM2 db and plasmidfinder; must not download)"
 bash $REPO/setup.sh --check-only; echo "exit=$?"

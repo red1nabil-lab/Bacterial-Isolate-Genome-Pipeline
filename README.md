@@ -37,8 +37,15 @@ Choices in `config.sh`:
   between clusters (`module avail`).
 - **Your cluster already has the CheckM2 database:** set `CHECKM2_DB` to the `.dmnd` file,
   and nothing is downloaded.
+- **Your cluster already has a Bakta database:** set `BAKTA_DB` to the folder that contains
+  `version.json`. `setup.sh` otherwise downloads the full database (about 30 GB to download,
+  roughly 70 GB on disk, from Zenodo; this can take hours). The light database
+  (`bakta_db download --type light`, about 1.5 GB) is much smaller but names fewer genes.
+- **Settings that only apply to your cluster** (paths of tools that are already installed in
+  `TOOL_ENV`, the Slurm account) go into `config.local.sh`, which is read at the end of
+  `config.sh` and is not uploaded to GitHub.
 - **Small home quota:** point `DB_DIR` and `MAMBA_ROOT_PREFIX` to project or scratch space.
-  Allow roughly 10-15 GB. Scratch space may be purged automatically.
+  Allow roughly 100 GB with the full Bakta database. Scratch space may be purged automatically.
 
 Run setup on a **login node**; compute nodes often have no internet access.
 Check your cluster's rules on installing software and using login nodes.
@@ -53,8 +60,9 @@ Isolate02_R1.fastq.gz               Isolate02_R2.fastq.gz
 Isolate03_1.fq.gz                   Isolate03_2.fq.gz
 ```
 
-If one isolate was sequenced on several lanes, merge the files first
-(`cat X_L001_R1_001.fastq.gz X_L002_R1_001.fastq.gz > X_R1.fastq.gz`, same order for R2).
+If one isolate was sequenced on several lanes (`_L001`, `_L002`, ...), keep the files as they
+are: the pipeline merges the lanes before trimming and removes the merged copy afterwards.
+Each input file is tested with `gzip -t` first, so an incomplete copy stops that sample.
 
 ## 3. Run
 
@@ -94,7 +102,7 @@ If you change reads or settings, use a new results folder.
 | Assembly statistics | QUAST | `3_quality/quast` |
 | Read mapping and depth | minimap2, SAMtools | `3_quality` |
 | Completeness and contamination | CheckM2 | `3_quality/checkm2` |
-| Annotation | Prokka | `4_annotation` |
+| Annotation | Bakta | `4_annotation` |
 | rRNA / 16S extraction | barrnap | `5_identification` |
 | Resistance, virulence, plasmid replicons, MLST | ABRicate (CARD, VFDB, PlasmidFinder), mlst | `6_screening` |
 | Plant growth-promotion candidates | keyword search of the annotation | `6_screening/pgpr_candidates.tsv` |
@@ -124,13 +132,13 @@ Interpret screening results with care:
 
 - **Species identification:** upload `2_assembly/<sample>.fasta` to TYGS
   (https://tygs.dsmz.de). A 16S match alone often cannot separate species.
-- **Biosynthetic gene clusters:** upload `4_annotation/<sample>.gbk` to antiSMASH
+- **Biosynthetic gene clusters:** upload `4_annotation/<sample>.gbff` to antiSMASH
   (https://antismash.secondarymetabolites.org).
 
 ## 7. Citing
 
 Cite every tool you report, with the version from `software_versions.txt`: fastp, SPAdes,
-SeqKit, QUAST, minimap2, SAMtools, CheckM2, Prokka, barrnap, ABRicate (and the databases
+SeqKit, QUAST, minimap2, SAMtools, CheckM2, Bakta (and its database version), barrnap, ABRicate (and the databases
 used), mlst (PubMLST).
 
 ## Offline logic test
